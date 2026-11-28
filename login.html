@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PeluShop - Ingresar</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f4f4f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 16px; box-sizing: border-box; }
+        .caja { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); width: 100%; max-width: 320px; }
+        h2 { text-align: center; color: #333; margin-bottom: 4px; }
+        .sub { text-align: center; color: #666; font-size: 14px; margin-top: 0; }
+        input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { width: 100%; padding: 10px; margin-top: 8px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #0056b3; }
+        #mensaje { color: #c00; text-align: center; margin-top: 12px; font-size: 14px; min-height: 18px; }
+        .cambiar { text-align: center; font-size: 14px; margin-bottom: 0; }
+        .cambiar a { color: #007bff; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <div class="caja">
+        <h2 id="titulo">🐶 PeluShop</h2>
+        <p class="sub" id="subtitulo">Ingresá para reservar tu turno</p>
+        <input type="email" id="email" placeholder="Correo electrónico" autocomplete="username">
+        <input type="password" id="password" placeholder="Contraseña" autocomplete="current-password">
+        <button id="btn-enviar">Ingresar</button>
+        <div id="mensaje"></div>
+        <p class="cambiar"><a href="#" id="link-cambiar">¿No tenés cuenta? Registrate</a></p>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8000';
+
+        let modo = 'login'; // 'login' o 'registro'
+
+        function mostrarError(texto) {
+            document.getElementById('mensaje').textContent = texto;
+        }
+
+        function cambiarModo() {
+            modo = modo === 'login' ? 'registro' : 'login';
+            const esRegistro = modo === 'registro';
+            document.getElementById('subtitulo').textContent = esRegistro
+                ? 'Creá tu cuenta (contraseña de 8 caracteres o más)'
+                : 'Ingresá para reservar tu turno';
+            document.getElementById('btn-enviar').textContent = esRegistro ? 'Crear cuenta' : 'Ingresar';
+            document.getElementById('link-cambiar').textContent = esRegistro
+                ? '¿Ya tenés cuenta? Ingresá'
+                : '¿No tenés cuenta? Registrate';
+            document.getElementById('password').setAttribute(
+                'autocomplete', esRegistro ? 'new-password' : 'current-password'
+            );
+            mostrarError('');
+        }
+
+        // Devuelve un texto de error, o null si el registro salió bien
+        async function registrar(email, password) {
+            const respuesta = await fetch(`${API_URL}/registro`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password })
+            });
+            if (respuesta.ok) return null;
+            const data = await respuesta.json();
+            return typeof data.detail === 'string'
+                ? data.detail
+                : 'Revisá los datos: la contraseña necesita al menos 8 caracteres.';
+        }
+
+        // Devuelve true si pudo iniciar sesión (y redirige según el rol)
+        async function iniciarSesion(email, password) {
+            // FastAPI con OAuth2 espera los datos como formulario, no como JSON
+            const formData = new URLSearchParams();
+            formData.append('username', email);
+            formData.append('password', password);
+
+            const respuesta = await fetch(`${API_URL}/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData
+            });
+            if (!respuesta.ok) return false;
+
+            const data = await respuesta.json();
+            localStorage.setItem('token', data.access_token);
+
+            // Preguntamos quién es para decidir a qué pantalla mandarlo
+            const resMe = await fetch(`${API_URL}/me`, {
+                headers: { 'Authorization': `Bearer ${data.access_token}` }
+            });
+            if (!resMe.ok) {
+                localStorage.removeItem('token');
+                return false;
+            }
+            const me = await resMe.json();
+            window.location.href = me.es_admin ? 'admin.html' : 'index.html';
+            return true;
+        }
+
+        async function enviar() {
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+
+            if (!email || !password) {
+                mostrarError('Completá el correo y la contraseña.');
+                return;
+            }
+
+            try {
+                if (modo === 'registro') {
+                    const error = await registrar(email, password);
+                    if (error) {
+                        mostrarError(error);
+                        return;
+                    }
+                }
+                const ok = await iniciarSesion(email, password);
+                if (!ok) mostrarError('Correo o contraseña incorrectos.');
+            } catch (error) {
+                mostrarError('No se pudo conectar con el servidor.');
+                console.error(error);
+            }
+        }
+
+        document.getElementById('btn-enviar').addEventListener('click', enviar);
+        document.getElementById('link-cambiar').addEventListener('click', e => {
+            e.preventDefault();
+            cambiarModo();
+        });
+        // Enter en cualquiera de los dos campos también envía
+        ['email', 'password'].forEach(id => {
+            document.getElementById(id).addEventListener('keydown', e => {
+                if (e.key === 'Enter') enviar();
+            });
+        });
+    </script>
+</body>
+</html>

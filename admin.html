@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PeluShop - Administración</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        h1 { color: #333; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #007bff; color: white; }
+        .btn-cancelar { background-color: #dc3545; color: white; border: none; padding: 6px 12px; cursor: pointer; border-radius: 4px; }
+        .btn-cancelar:hover { background-color: #c82333; }
+        .btn-salir { background-color: #6c757d; color: white; border: none; padding: 8px 15px; cursor: pointer; border-radius: 4px; }
+        .btn-salir:hover { background-color: #565e64; }
+        .estado-reservado { color: green; font-weight: bold; }
+        .estado-cancelado { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📋 Panel de Administración</h1>
+        <button class="btn-salir" onclick="cerrarSesion()">Cerrar sesión</button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Cliente</th>
+                    <th>Mascota</th>
+                    <th>Servicio</th>
+                    <th>Inicio</th>
+                    <th>Fin</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tabla-turnos">
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8000';
+
+        // 1. Verificar si hay sesión iniciada
+        const token = localStorage.getItem('token');
+        if (!token) {
+            window.location.href = 'login.html';
+        }
+
+        // 2. Cerrar sesión
+        function cerrarSesion() {
+            localStorage.removeItem('token');
+            window.location.href = 'login.html';
+        }
+
+        // 3. Funciones para armar la tabla
+        function celda(texto) {
+            const td = document.createElement('td');
+            td.textContent = texto;
+            return td;
+        }
+
+        function formatear(fechaIso) {
+            return new Date(fechaIso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
+        }
+
+        function filaMensaje(texto) {
+            const tr = document.createElement('tr');
+            const td = celda(texto);
+            td.colSpan = 8;
+            tr.appendChild(td);
+            return tr;
+        }
+
+        async function cargarTurnos() {
+            const tabla = document.getElementById('tabla-turnos');
+            tabla.replaceChildren(filaMensaje('Cargando turnos...'));
+
+            try {
+                const headers = { 'Authorization': `Bearer ${token}` };
+
+                const [resTurnos, resClientes, resServicios, resMascotas] = await Promise.all([
+                    fetch(`${API_URL}/turnos`, { headers }),
+                    fetch(`${API_URL}/clientes`, { headers }),
+                    fetch(`${API_URL}/servicios`, { headers }),
+                    fetch(`${API_URL}/mascotas`, { headers })
+                ]);
+
+                // Token vencido (401) o usuario sin rol de admin (403): volver al login
+                if (resTurnos.status === 401 || resTurnos.status === 403) {
+                    cerrarSesion();
+                    return;
+                }
+
+                if (!resTurnos.ok || !resClientes.ok || !resServicios.ok || !resMascotas.ok) {
+                    throw new Error('Respuesta inválida del servidor');
+                }
+
+                const turnos = await resTurnos.json();
+                const clientes = await resClientes.json();
+                const servicios = await resServicios.json();
+                const mascotas = await resMascotas.json();
+
+                const nombreCliente = Object.fromEntries(clientes.map(c => [c.id, c.nombre]));
+                const nombreServicio = Object.fromEntries(servicios.map(s => [s.id, s.nombre]));
+                const mascotaPorId = Object.fromEntries(mascotas.map(m => [m.id, m]));
+
+                tabla.replaceChildren();
+
+                if (turnos.length === 0) {
+                    tabla.appendChild(filaMensaje('No hay turnos registrados.'));
+                    return;
+                }
+
+                turnos.forEach(turno => {
+                    const tr = document.createElement('tr');
+                    tr.appendChild(celda(turno.id));
+                    tr.appendChild(celda(nombreCliente[turno.cliente_id] ?? `Cliente ${turno.cliente_id}`));
+                    let textoMascota = '-';
+                    if (turno.mascota_id !== null && turno.mascota_id !== undefined) {
+                        const m = mascotaPorId[turno.mascota_id];
+                        textoMascota = m ? `${m.nombre} (${m.tamano})` : 'Mascota eliminada';
+                    }
+                    tr.appendChild(celda(textoMascota));
+                    tr.appendChild(celda(nombreServicio[turno.servicio_id] ?? `Servicio ${turno.servicio_id}`));
+                    tr.appendChild(celda(formatear(turno.inicio)));
+                    tr.appendChild(celda(formatear(turno.fin)));
+
+                    const tdEstado = celda(turno.estado.toUpperCase());
+                    tdEstado.className = turno.estado === 'reservado' ? 'estado-reservado' : 'estado-cancelado';
+                    tr.appendChild(tdEstado);
+
+                    const tdAccion = document.createElement('td');
+                    if (turno.estado === 'reservado') {
+                        const boton = document.createElement('button');
+                        boton.className = 'btn-cancelar';
+                        boton.textContent = 'Cancelar';
+                        boton.addEventListener('click', () => cancelarTurno(turno.id));
+                        tdAccion.appendChild(boton);
+                    } else {
+                        tdAccion.textContent = '-';
+                    }
+                    tr.appendChild(tdAccion);
+
+                    tabla.appendChild(tr);
+                });
+            } catch (error) {
+                tabla.replaceChildren(filaMensaje('Error al conectar con el servidor.'));
+            }
+        }
+
+        async function cancelarTurno(id) {
+            if (!confirm('¿Estás seguro que querés cancelar este turno?')) return;
+            try {
+                const respuesta = await fetch(`${API_URL}/turnos/${id}/cancelar`, {
+                    method: 'PUT',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (respuesta.status === 401 || respuesta.status === 403) {
+                    cerrarSesion();
+                    return;
+                }
+                if (respuesta.ok) {
+                    cargarTurnos();
+                } else {
+                    alert('Error al cancelar el turno');
+                }
+            } catch (error) {
+                alert('No se pudo conectar con el servidor.');
+            }
+        }
+
+        if (token) cargarTurnos();
+    </script>
+</body>
+</html>

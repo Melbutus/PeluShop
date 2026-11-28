@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PeluShop - Mis turnos</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .barra { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        h1 { color: #333; margin: 0; }
+        h2 { color: #333; font-size: 18px; margin-top: 0; }
+        section { margin-top: 24px; padding-top: 16px; border-top: 1px solid #eee; }
+        label { display: block; margin: 10px 0 5px; font-weight: bold; }
+        select, input { width: 100%; padding: 8px; box-sizing: border-box; }
+        button { background-color: #007bff; color: white; border: none; padding: 10px 20px; margin-top: 12px; cursor: pointer; border-radius: 4px; }
+        button:hover { background-color: #0056b3; }
+        .btn-salir { background-color: #6c757d; margin-top: 0; padding: 8px 15px; }
+        .btn-salir:hover { background-color: #565e64; }
+        .btn-cancelar { background-color: #dc3545; margin-top: 0; padding: 6px 12px; }
+        .btn-cancelar:hover { background-color: #c82333; }
+        #mensaje { margin-top: 15px; font-weight: bold; min-height: 20px; }
+        .success { color: green; }
+        .error { color: red; }
+        .ayuda { color: #b36b00; font-size: 14px; margin: 0; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #007bff; color: white; }
+        .estado-reservado { color: green; font-weight: bold; }
+        .estado-cancelado { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="barra">
+            <h1>🐶 PeluShop</h1>
+            <button class="btn-salir" id="btn-salir">Cerrar sesión</button>
+        </div>
+        <div id="mensaje"></div>
+
+        <section>
+            <h2>Mi perfil</h2>
+            <p class="ayuda" id="ayuda-perfil"></p>
+            <label for="nombre">Nombre</label>
+            <input type="text" id="nombre">
+            <label for="telefono">Teléfono</label>
+            <input type="tel" id="telefono">
+            <button id="btn-perfil">Guardar perfil</button>
+        </section>
+
+        <section>
+            <h2>Mis mascotas</h2>
+            <label for="mascota_nombre">Nombre</label>
+            <input type="text" id="mascota_nombre">
+            <label for="mascota_raza">Raza</label>
+            <select id="mascota_raza"></select>
+            <label for="mascota_tamano">Tamaño</label>
+            <select id="mascota_tamano">
+                <option value="">Seleccioná un tamaño</option>
+                <option value="chico">Chico</option>
+                <option value="mediano">Mediano</option>
+                <option value="grande">Grande</option>
+            </select>
+            <button id="btn-mascota">Agregar mascota</button>
+            <table style="margin-top: 16px;">
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th>Raza</th>
+                        <th>Tamaño</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-mascotas"></tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Reservar turno</h2>
+            <p class="ayuda" id="ayuda-turno"></p>
+            <label for="turno_mascota">Mascota</label>
+            <select id="turno_mascota"></select>
+            <label for="servicio_id">Servicio</label>
+            <select id="servicio_id"></select>
+            <label for="inicio">Fecha y hora</label>
+            <input type="datetime-local" id="inicio">
+            <p class="ayuda" style="margin-top:8px;">Atendemos de lunes a sábado, de 9:00 a 18:00 hs. Mascotas medianas y grandes necesitan un poco más de tiempo.</p>
+            <button id="btn-reservar">Reservar turno</button>
+        </section>
+
+        <section>
+            <h2>Mis turnos</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Mascota</th>
+                        <th>Servicio</th>
+                        <th>Inicio</th>
+                        <th>Fin</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-turnos"></tbody>
+            </table>
+        </section>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8000';
+
+        // Sin sesión iniciada, volvemos al login
+        const token = localStorage.getItem('token');
+        if (!token) {
+            window.location.href = 'login.html';
+        }
+
+        let serviciosPorId = {};
+        let mascotasPorId = {};
+
+        function cerrarSesion() {
+            localStorage.removeItem('token');
+            window.location.href = 'login.html';
+        }
+
+        function mostrarMensaje(texto, tipo) {
+            const div = document.getElementById('mensaje');
+            div.textContent = texto;
+            div.className = tipo;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Si la API manda un texto de error lo mostramos; si no, uno genérico
+        function textoError(data, porDefecto) {
+            return data && typeof data.detail === 'string' ? data.detail : porDefecto;
+        }
+
+        // Pedido a la API con el token; si venció, volvemos al login
+        async function api(ruta, opciones = {}) {
+            const respuesta = await fetch(`${API_URL}${ruta}`, {
+                ...opciones,
+                headers: { ...(opciones.headers || {}), 'Authorization': `Bearer ${token}` }
+            });
+            if (respuesta.status === 401) {
+                cerrarSesion();
+                throw new Error('Sesión vencida');
+            }
+            return respuesta;
+        }
+
+        // Envuelve una función para avisar si no hay conexión con el servidor
+        function conManejoDeErrores(fn) {
+            return async () => {
+                try {
+                    await fn();
+                } catch (error) {
+                    if (error.message !== 'Sesión vencida') {
+                        mostrarMensaje('No se pudo conectar con el servidor.', 'error');
+                    }
+                }
+            };
+        }
+
+        function celda(texto) {
+            const td = document.createElement('td');
+            td.textContent = texto;
+            return td;
+        }
+
+        function filaMensaje(texto, columnas = 6) {
+            const tr = document.createElement('tr');
+            const td = celda(texto);
+            td.colSpan = columnas;
+            tr.appendChild(td);
+            return tr;
+        }
+
+        function formatear(fechaIso) {
+            return new Date(fechaIso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
+        }
+
+        // Si un administrador llega acá, lo mandamos a su panel
+        async function verificarSesion() {
+            const res = await api('/me');
+            const me = await res.json();
+            if (me.es_admin) {
+                window.location.href = 'admin.html';
+                return false;
+            }
+            return true;
+        }
+
+        async function cargarServicios() {
+            const res = await api('/servicios');
+            const servicios = await res.json();
+            serviciosPorId = Object.fromEntries(servicios.map(s => [s.id, s]));
+
+            const select = document.getElementById('servicio_id');
+            select.innerHTML = '';
+            select.add(new Option('Seleccioná un servicio', ''));
+            servicios.forEach(s => {
+                select.add(new Option(`${s.nombre} - $${s.precio} (${s.duracion_minutos} min)`, s.id));
+            });
+        }
+
+        async function cargarPerfil() {
+            const res = await api('/mi-perfil');
+            if (!res.ok) {
+                mostrarMensaje('No se pudo cargar tu perfil.', 'error');
+                return;
+            }
+            const perfil = await res.json();
+            document.getElementById('nombre').value = perfil.nombre;
+            document.getElementById('telefono').value = perfil.telefono;
+            document.getElementById('ayuda-perfil').textContent =
+                perfil.telefono ? '' : 'Completá tu teléfono para que podamos contactarte.';
+        }
+
+        async function guardarPerfil() {
+            const nombre = document.getElementById('nombre').value.trim();
+            const telefono = document.getElementById('telefono').value.trim();
+
+            if (!nombre) {
+                mostrarMensaje('El nombre no puede estar vacío.', 'error');
+                return;
+            }
+
+            const res = await api('/mi-perfil', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nombre, telefono })
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                mostrarMensaje('Perfil guardado.', 'success');
+                await cargarPerfil();
+            } else {
+                mostrarMensaje(textoError(data, 'No se pudo guardar el perfil.'), 'error');
+            }
+        }
+
+        async function reservarTurno() {
+            const servicio_id = document.getElementById('servicio_id').value;
+            const mascota_id = document.getElementById('turno_mascota').value;
+            const inicio = document.getElementById('inicio').value;
+
+            if (!mascota_id || !servicio_id || !inicio) {
+                mostrarMensaje('Elegí una mascota, un servicio y un horario.', 'error');
+                return;
+            }
+
+            const res = await api('/turnos', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    servicio_id: parseInt(servicio_id),
+                    mascota_id: parseInt(mascota_id),
+                    inicio: inicio + ':00'
+                })
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                const horaFin = data.fin.split('T')[1].substring(0, 5);
+                mostrarMensaje(`¡Turno reservado! Termina a las ${horaFin} hs.`, 'success');
+                await cargarMisTurnos();
+            } else {
+                mostrarMensaje(textoError(data, 'No se pudo reservar el turno. Revisá los datos.'), 'error');
+            }
+        }
+
+        async function cargarMisTurnos() {
+            const tabla = document.getElementById('tabla-turnos');
+            tabla.replaceChildren(filaMensaje('Cargando turnos...'));
+
+            const res = await api('/mis-turnos');
+            if (!res.ok) {
+                tabla.replaceChildren(filaMensaje('No se pudieron cargar tus turnos.'));
+                return;
+            }
+            const turnos = await res.json();
+            tabla.replaceChildren();
+
+            if (turnos.length === 0) {
+                tabla.appendChild(filaMensaje('Todavía no tenés turnos.'));
+                return;
+            }
+
+            turnos.forEach(turno => {
+                const tr = document.createElement('tr');
+                const servicio = serviciosPorId[turno.servicio_id];
+                let textoMascota = '-';
+                if (turno.mascota_id !== null && turno.mascota_id !== undefined) {
+                    const m = mascotasPorId[turno.mascota_id];
+                    textoMascota = m ? m.nombre : 'Mascota eliminada';
+                }
+                tr.appendChild(celda(turno.mascota_nombre ?? '-'));
+                tr.appendChild(celda(servicio ? servicio.nombre : `Servicio ${turno.servicio_id}`));
+                tr.appendChild(celda(formatear(turno.inicio)));
+                tr.appendChild(celda(formatear(turno.fin)));
+
+                const tdEstado = celda(turno.estado.toUpperCase());
+                tdEstado.className = turno.estado === 'reservado' ? 'estado-reservado' : 'estado-cancelado';
+                tr.appendChild(tdEstado);
+
+                const tdAccion = document.createElement('td');
+                if (turno.estado === 'reservado') {
+                    const boton = document.createElement('button');
+                    boton.className = 'btn-cancelar';
+                    boton.textContent = 'Cancelar';
+                    boton.addEventListener('click', conManejoDeErrores(() => cancelarTurno(turno.id)));
+                    tdAccion.appendChild(boton);
+                } else {
+                    tdAccion.textContent = '-';
+                }
+                tr.appendChild(tdAccion);
+
+                tabla.appendChild(tr);
+            });
+        }
+
+        async function cancelarTurno(id) {
+            if (!confirm('¿Estás seguro que querés cancelar este turno?')) return;
+
+            const res = await api(`/turnos/${id}/cancelar`, { method: 'PUT' });
+            if (res.ok) {
+                mostrarMensaje('Turno cancelado.', 'success');
+                await cargarMisTurnos();
+            } else {
+                const data = await res.json();
+                mostrarMensaje(textoError(data, 'No se pudo cancelar el turno.'), 'error');
+            }
+        }
+
+        // Llena el selector con las razas que trae nuestra API (que a su vez consulta a Dog CEO)
+        async function cargarRazas() {
+            const select = document.getElementById('mascota_raza');
+            select.innerHTML = '';
+            select.add(new Option('Seleccioná una raza', ''));
+            select.add(new Option('Mestizo / otra', 'Mestizo / otra'));
+            try {
+                const res = await api('/razas');
+                if (!res.ok) throw new Error('razas');
+                const razas = await res.json();
+                razas.forEach(r => select.add(new Option(r, r)));
+            } catch (error) {
+                if (error.message === 'Sesión vencida') throw error;
+                mostrarMensaje('No pudimos cargar la lista de razas. Podés elegir "Mestizo / otra".', 'error');
+            }
+        }
+
+        async function cargarMascotas() {
+            const tabla = document.getElementById('tabla-mascotas');
+            tabla.replaceChildren(filaMensaje('Cargando mascotas...', 4));
+
+            const res = await api('/mis-mascotas');
+            if (!res.ok) {
+                tabla.replaceChildren(filaMensaje('No se pudieron cargar tus mascotas.', 4));
+                return;
+            }
+            const mascotas = await res.json();
+            tabla.replaceChildren();
+
+            mascotasPorId = Object.fromEntries(mascotas.map(m => [m.id, m]));
+            llenarSelectorMascotas(mascotas);
+
+            if (mascotas.length === 0) {
+                tabla.appendChild(filaMensaje('Todavía no cargaste mascotas.', 4));
+                return;
+            }
+
+            mascotas.forEach(m => {
+                const tr = document.createElement('tr');
+                tr.appendChild(celda(m.nombre));
+                tr.appendChild(celda(m.raza));
+                tr.appendChild(celda(m.tamano.charAt(0).toUpperCase() + m.tamano.slice(1)));
+
+                const tdAccion = document.createElement('td');
+                const boton = document.createElement('button');
+                boton.className = 'btn-cancelar';
+                boton.textContent = 'Borrar';
+                boton.addEventListener('click', conManejoDeErrores(() => borrarMascota(m.id, m.nombre)));
+                tdAccion.appendChild(boton);
+                tr.appendChild(tdAccion);
+
+                tabla.appendChild(tr);
+            });
+        }
+
+        // Llena el selector de "Reservar turno" con las mascotas del cliente
+        function llenarSelectorMascotas(mascotas) {
+            const select = document.getElementById('turno_mascota');
+            const elegida = select.value;
+            select.innerHTML = '';
+            select.add(new Option('Seleccioná una mascota', ''));
+            mascotas.forEach(m => select.add(new Option(`${m.nombre} (${m.tamano})`, m.id)));
+            if (elegida && mascotasPorId[elegida]) select.value = elegida;
+
+            document.getElementById('ayuda-turno').textContent =
+                mascotas.length === 0 ? 'Primero cargá una mascota en la sección "Mis mascotas".' : '';
+        }
+
+        async function agregarMascota() {
+            const nombre = document.getElementById('mascota_nombre').value.trim();
+            const raza = document.getElementById('mascota_raza').value;
+            const tamano = document.getElementById('mascota_tamano').value;
+
+            if (!nombre || !raza || !tamano) {
+                mostrarMensaje('Completá el nombre, la raza y el tamaño de la mascota.', 'error');
+                return;
+            }
+
+            const res = await api('/mascotas', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nombre, raza, tamano })
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                mostrarMensaje(`Mascota agregada: ${data.nombre}.`, 'success');
+                document.getElementById('mascota_nombre').value = '';
+                document.getElementById('mascota_raza').value = '';
+                document.getElementById('mascota_tamano').value = '';
+                await cargarMascotas();
+            } else {
+                mostrarMensaje(textoError(data, 'No se pudo agregar la mascota. Revisá los datos.'), 'error');
+            }
+        }
+
+        async function borrarMascota(id, nombre) {
+            if (!confirm(`¿Querés borrar a ${nombre}?`)) return;
+
+            const res = await api(`/mascotas/${id}`, { method: 'DELETE' });
+            if (res.ok) {
+                mostrarMensaje('Mascota borrada.', 'success');
+                await cargarMascotas();
+                await cargarMisTurnos();
+            } else {
+                const data = await res.json();
+                mostrarMensaje(textoError(data, 'No se pudo borrar la mascota.'), 'error');
+            }
+        }
+
+        async function iniciar() {
+            if (!token) return;
+            if (!(await verificarSesion())) return;
+            await cargarServicios();
+            // Las mascotas se cargan antes que los turnos, porque la tabla de turnos muestra su nombre
+            await Promise.all([cargarPerfil(), cargarMascotas(), cargarRazas()]);
+            await cargarMisTurnos();
+        }
+
+        // El selector de fecha no deja elegir momentos que ya pasaron
+        const ahora = new Date();
+        ahora.setMinutes(ahora.getMinutes() - ahora.getTimezoneOffset());
+        document.getElementById('inicio').min = ahora.toISOString().slice(0, 16);
+
+        document.getElementById('btn-salir').addEventListener('click', cerrarSesion);
+        document.getElementById('btn-perfil').addEventListener('click', conManejoDeErrores(guardarPerfil));
+        document.getElementById('btn-mascota').addEventListener('click', conManejoDeErrores(agregarMascota));
+        document.getElementById('btn-reservar').addEventListener('click', conManejoDeErrores(reservarTurno));
+
+        conManejoDeErrores(iniciar)();
+    </script>
+</body>
+</html>
