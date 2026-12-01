@@ -4,6 +4,10 @@ Sistema de **reserva de turnos para una peluquería canina**: los clientes se re
 
 Proyecto de portafolio full-stack: **API REST en Python (FastAPI)** + **base de datos SQLite** + **frontend en HTML, CSS y JavaScript puro** (sin frameworks).
 
+🔗 **Demo online:** [pelushop.onrender.com](https://pelushop.onrender.com/login.html) · [Documentación de la API](https://pelushop.onrender.com/docs)
+
+> El servidor gratuito se duerme tras 15 minutos sin uso, así que la primera carga puede tardar cerca de un minuto. Podés registrarte con cualquier email de prueba.
+
 ![Pantalla de login](capturas/login.png)
 ![Reserva de turnos](capturas/reserva.png)
 ![Panel de administración](capturas/admin.png)
@@ -50,7 +54,7 @@ Proyecto de portafolio full-stack: **API REST en Python (FastAPI)** + **base de 
 
 ## Tecnologías
 
-- **Backend:** Python, FastAPI, SQLAlchemy, Pydantic, SQLite, PyJWT, pwdlib (Argon2), httpx.
+- **Backend:** Python, FastAPI, SQLAlchemy, Pydantic, SQLite (local) / PostgreSQL (producción), PyJWT, pwdlib (Argon2), httpx.
 - **Frontend:** HTML, CSS y JavaScript (`fetch`), sin librerías.
 - **Tests:** pytest (18 pruebas sobre las reglas de negocio, la seguridad y la privacidad entre clientes).
 
@@ -79,7 +83,7 @@ uvicorn main:app --reload
 
 - La API queda en `http://127.0.0.1:8000` y su documentación interactiva (Swagger) en `http://127.0.0.1:8000/docs`.
 - **Crear el administrador** (con el servidor detenido o en otra terminal): `python crear_admin.py` (en Git Bash: `winpty python crear_admin.py`).
-- **Frontend:** abrí `login.html` en el navegador, o servilo con `python -m http.server 5500` y entrá a `http://127.0.0.1:5500/login.html`.
+- **Frontend:** lo sirve la propia API. Entrá a `http://127.0.0.1:8000/login.html`.
 - Como administrador, cargá al menos un servicio (por ejemplo desde `/docs`, ruta `POST /servicios`) para que los clientes puedan reservar.
 
 ### Tests
@@ -121,9 +125,15 @@ Si no se configura, la función queda desactivada sin afectar al resto.
 
 La lista completa está en `/docs`.
 
+## Despliegue
+
+- **Servidor:** [Render](https://render.com) (plan gratuito), con una sola app que sirve la API y el frontend.
+- **Base de datos:** PostgreSQL en [Neon](https://neon.com).
+- **Variables de entorno:** `SECRET_KEY` y `DATABASE_URL`. Si `DATABASE_URL` no está definida, usa SQLite local.
+- Zona horaria de negocio: Argentina (el servidor corre en UTC, por eso las reglas de horario usan `America/Argentina/Buenos_Aires`).
+
 ##  Próximos pasos
 
-- Despliegue online (el plan gratuito de algunos servicios borra el disco, por lo que habría que migrar de SQLite a PostgreSQL).
 - Migraciones de base de datos con Alembic.
 - Separar `main.py` en módulos (modelos, esquemas, rutas, servicios).
 - Mostrar al cliente los horarios libres de un día.
