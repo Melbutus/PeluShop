@@ -2,7 +2,7 @@
 
 Sistema de **reserva de turnos para una peluquería canina**: los clientes se registran, cargan a sus mascotas y reservan turnos; el administrador ve y gestiona todos los turnos desde un panel.
 
-Proyecto de portafolio full-stack: **API REST en Python (FastAPI)** + **base de datos SQLite** + **frontend en HTML, CSS y JavaScript puro** (sin frameworks).
+Proyecto de portafolio full-stack: **API REST en Python (FastAPI)** + **SQLite (local) / PostgreSQL (producción)** + **frontend en HTML, CSS y JavaScript puro** (sin frameworks).
 
 🔗 **Demo online:** [pelushop.onrender.com](https://pelushop.onrender.com/login.html) · [Documentación de la API](https://pelushop.onrender.com/docs)
 
