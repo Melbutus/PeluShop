@@ -1,6 +1,8 @@
 import logging
 import os
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Literal, Optional
 
 import httpx
@@ -9,10 +11,11 @@ from jwt.exceptions import InvalidTokenError
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, ForeignKey, Boolean
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, ForeignKey, Boolean, true
 from sqlalchemy.orm import declarative_base, sessionmaker, Session, relationship
 
 # =====================================================
@@ -46,8 +49,25 @@ def crear_token_acceso(data: dict) -> str:
 # =====================================================
 # 2. BASE DE DATOS
 # =====================================================
-SQLALCHEMY_DATABASE_URL = "sqlite:///./pelushop.db"
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+# En tu PC usa SQLite; en producción se define DATABASE_URL (PostgreSQL) como variable de entorno
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./pelushop.db")
+# Algunos proveedores entregan la URL como "postgres://", y SQLAlchemy pide "postgresql://"
+if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
+    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    # pool_pre_ping: si la base "se durmió" (plan gratuito), reconecta en vez de fallar
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+
+# El servidor en la nube trabaja en UTC; el negocio, en hora argentina
+ZONA_NEGOCIO = ZoneInfo("America/Argentina/Buenos_Aires")
+
+
+def ahora_local() -> datetime:
+    """Hora actual de la peluquería, sin zona (para comparar con los turnos guardados)."""
+    return datetime.now(ZONA_NEGOCIO).replace(tzinfo=None)
 Base = declarative_base()
 
 
@@ -96,7 +116,7 @@ class Mascota(Base):
     tamano = Column(String, nullable=False)  # "chico", "mediano" o "grande"
     cliente_id = Column(Integer, ForeignKey("clientes.id"), nullable=False)
     # "Borrar" una mascota la desactiva: los turnos viejos conservan su nombre
-    activa = Column(Boolean, nullable=False, default=True, server_default="1")
+    activa = Column(Boolean, nullable=False, default=True, server_default=true())
 
 
 class Usuario(Base):
@@ -380,7 +400,7 @@ app.add_middleware(
 )
 
 
-@app.get("/")
+@app.get("/api")
 def inicio():
     return {"mensaje": "¡Bienvenido a la API de Turnos para Peluquería Canina!"}
 
@@ -513,7 +533,7 @@ def borrar_mascota(
     turno_pendiente = db.query(Turno).filter(
         Turno.mascota_id == mascota.id,
         Turno.estado != "cancelado",
-        Turno.inicio >= datetime.now(),
+        Turno.inicio >= ahora_local(),
     ).first()
     if turno_pendiente is not None:
         raise HTTPException(status_code=409, detail="No se puede borrar: tiene turnos reservados")
@@ -562,7 +582,7 @@ def crear_turno(
     inicio = datos.inicio.replace(tzinfo=None)
     fin = inicio + timedelta(minutes=duracion)
 
-    if inicio < datetime.now():
+    if inicio < ahora_local():
         raise HTTPException(status_code=400, detail="No se puede reservar en el pasado")
 
     # Horario de atención: días permitidos y el turno completo dentro del horario
@@ -709,3 +729,12 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
 @app.get("/me", response_model=UsuarioRespuesta)
 def quien_soy(usuario: Usuario = Depends(get_usuario_actual)):
     return usuario
+
+
+# =====================================================
+# 9. FRONTEND (lo sirve la misma app: un solo servicio, sin problemas de CORS)
+# =====================================================
+# Va AL FINAL: así las rutas de la API tienen prioridad sobre los archivos.
+CARPETA_FRONTEND = Path(__file__).parent / "frontend"
+if CARPETA_FRONTEND.is_dir():
+    app.mount("/", StaticFiles(directory=CARPETA_FRONTEND, html=True), name="frontend")
